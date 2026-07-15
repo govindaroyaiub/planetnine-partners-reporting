@@ -3,14 +3,14 @@ import * as XLSX from 'xlsx'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { extractSeedtag, extractTeads, extractShowheroes } from '@/lib/reporting/extractors'
+import { extractSeedtag, extractTeads, extractShowheroes, extractGam, extractAdform } from '@/lib/reporting/extractors'
 
-function writeWorkbook(sheetData: unknown[][]): string {
+function writeWorkbook(sheetData: unknown[][], sheetName: string = 'Sheet1'): string {
   const dir = mkdtempSync(join(tmpdir(), 'extractor-test-'))
   const path = join(dir, 'test.xlsx')
   const ws = XLSX.utils.aoa_to_sheet(sheetData)
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1')
+  XLSX.utils.book_append_sheet(wb, ws, sheetName)
   XLSX.writeFile(wb, path)
   return path
 }
@@ -50,5 +50,49 @@ describe('extractShowheroes', () => {
     ])
     const result = extractShowheroes(path, 'topgear')
     expect(result).toEqual([{ date: '2026-06-01', impressions: 300, revenue: 30 }])
+  })
+})
+
+describe('extractGam', () => {
+  it('filters by Ad unit prefix and sums AdSense + Ad Exchange revenue, no impressions field', () => {
+    const path = writeWorkbook([
+      ['Ad unit (all levels)', 'Date', 'AdSense revenue', 'Ad Exchange revenue'],
+      ['VDS_Topgear/home', '2026-06-01', 5, 10],
+      ['VDS_Topgear/article', '2026-06-01', 3, 2],
+      ['VM_F1Maximaal/home', '2026-06-01', 999, 999],
+    ])
+    const result = extractGam(path, 'topgear')
+    expect(result).toEqual([{ date: '2026-06-01', revenue: 20 }])
+  })
+})
+
+describe('extractAdform', () => {
+  it('reads the "Sheet" tab, header at row index 2, filters Placement by prefix', () => {
+    const path = writeWorkbook(
+      [
+        ['metadata row 0'],
+        ['metadata row 1'],
+        ['Date', 'Placement', 'Impressions', 'Revenue (excl. commission)'],
+        ['2026-06-01', 'TG_Homepage', 1000, 50],
+        ['2026-06-01', 'TG_Article', 500, 25],
+        ['2026-06-01', 'OTHER_Homepage', 999, 999],
+      ],
+      'Sheet'
+    )
+    const result = extractAdform(path, 'topgear')
+    expect(result).toEqual([{ date: '2026-06-01', impressions: 1500, revenue: 75 }])
+  })
+
+  it('returns empty when there is no sheet literally named "Sheet"', () => {
+    const dir = require('node:fs').mkdtempSync(
+      require('node:path').join(require('node:os').tmpdir(), 'adform-test-')
+    )
+    const path = require('node:path').join(dir, 'test.xlsx')
+    const XLSX = require('xlsx')
+    const ws = XLSX.utils.aoa_to_sheet([['a']])
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'NotSheet')
+    XLSX.writeFile(wb, path)
+    expect(extractAdform(path, 'topgear')).toEqual([])
   })
 })

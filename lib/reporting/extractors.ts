@@ -68,3 +68,62 @@ export function extractShowheroes(path: string, siteId: SiteId): DayMetric[] {
   }
   return Array.from(byDay.entries()).map(([date, v]) => ({ date, ...v }))
 }
+
+export function extractGam(path: string, siteId: SiteId): { date: string; revenue: number }[] {
+  const prefix = SITES[siteId].gamPrefix.toLowerCase()
+  const byDay = new Map<string, number>()
+  for (const row of rows(path)) {
+    const adUnit = String(pick(row, 'Ad unit (all levels)') ?? '').toLowerCase()
+    if (!adUnit.startsWith(prefix)) continue
+    const d = parseDate(pick(row, 'Date'))
+    if (!d) continue
+    const key = dateKey(d)
+    const revenue =
+      stripNum(pick(row, 'AdSense revenue')) + stripNum(pick(row, 'Ad Exchange revenue'))
+    byDay.set(key, (byDay.get(key) ?? 0) + revenue)
+  }
+  return Array.from(byDay.entries()).map(([date, revenue]) => ({ date, revenue }))
+}
+
+function findColIndexCaseInsensitive(headerRow: unknown[], name: string): number {
+  return headerRow.findIndex(
+    (h) => typeof h === 'string' && h.trim().toLowerCase() === name.toLowerCase()
+  )
+}
+
+function findRevenueColIndex(headerRow: unknown[]): number {
+  return headerRow.findIndex((h) => {
+    if (typeof h !== 'string') return false
+    const lower = h.trim().toLowerCase()
+    return lower.includes('revenue') && !lower.includes('available')
+  })
+}
+
+export function extractAdform(path: string, siteId: SiteId): DayMetric[] {
+  if (!sheetNames(path).includes('Sheet')) return []
+  const m = matrix(path, 'Sheet')
+  if (m.length < 4) return []
+
+  const headerRow = m[2]
+  const dateIdx = findColIndexCaseInsensitive(headerRow, 'Date')
+  const placementIdx = findColIndexCaseInsensitive(headerRow, 'Placement')
+  const impressionsIdx = findColIndexCaseInsensitive(headerRow, 'Impressions')
+  const revIdx = findRevenueColIndex(headerRow)
+  if (dateIdx < 0 || placementIdx < 0 || impressionsIdx < 0 || revIdx < 0) return []
+
+  const prefix = SITES[siteId].adformPrefix
+  const byDay = new Map<string, { impressions: number; revenue: number }>()
+  for (let i = 3; i < m.length; i++) {
+    const r = m[i]
+    const placement = String(r?.[placementIdx] ?? '')
+    if (!placement.includes(prefix)) continue
+    const d = parseDate(r?.[dateIdx])
+    if (!d) continue
+    const key = dateKey(d)
+    const entry = byDay.get(key) ?? { impressions: 0, revenue: 0 }
+    entry.impressions += stripNum(r?.[impressionsIdx])
+    entry.revenue += stripNum(r?.[revIdx])
+    byDay.set(key, entry)
+  }
+  return Array.from(byDay.entries()).map(([date, v]) => ({ date, ...v }))
+}
