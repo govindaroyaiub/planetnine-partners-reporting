@@ -169,3 +169,88 @@ export function extractAdhese(
   }
   return out
 }
+
+export function extractGamF1m(
+  path: string
+): Record<string, { totalAdRequests: number; gamImpressions: number }> {
+  const out: Record<string, { totalAdRequests: number; gamImpressions: number }> = {}
+  for (const row of rows(path)) {
+    const d = parseDate(pick(row, 'Date'))
+    if (!d) continue
+    const key = dateKey(d)
+    out[key] = {
+      totalAdRequests: stripNum(pick(row, 'Total ad requests')),
+      gamImpressions:
+        stripNum(pick(row, 'Ad Exchange impressions')) + stripNum(pick(row, 'AdSense impressions')),
+    }
+  }
+  return out
+}
+
+export function extractOutbrain(csv: string): Record<string, { impressions: number; revenue: number }> {
+  const out: Record<string, { impressions: number; revenue: number }> = {}
+  for (const row of csvRows(csv)) {
+    const publisher = pick(row, 'Publisher')
+    const publisherStr = publisher === null || publisher === undefined ? '' : String(publisher).toLowerCase()
+    if (publisherStr !== '' && !publisherStr.includes('f1maximaal')) continue
+    const d = parseDate(pick(row, 'Day'))
+    if (!d) continue
+    out[dateKey(d)] = {
+      impressions: stripNum(pick(row, 'Paid Pageviews')),
+      revenue: stripNum(pick(row, 'Revenue')),
+    }
+  }
+  return out
+}
+
+export function extractPreferredDeals(path: string): DayMetric[] {
+  const byDay = new Map<string, { impressions: number; revenue: number }>()
+  for (const row of rows(path)) {
+    const d = parseDate(pick(row, 'Date'))
+    if (!d) continue
+    const key = dateKey(d)
+    const entry = byDay.get(key) ?? { impressions: 0, revenue: 0 }
+    entry.impressions += stripNum(pick(row, 'Ad server impressions'))
+    entry.revenue += stripNum(pick(row, 'Ad server CPM and CPC revenue', 'Total revenue'))
+    byDay.set(key, entry)
+  }
+  return Array.from(byDay.entries()).map(([date, v]) => ({ date, ...v }))
+}
+
+export function extractImpressionsF1(path: string): Record<string, { adhese: number }> {
+  const out: Record<string, { adhese: number }> = {}
+  for (const row of rows(path)) {
+    const d = parseDate(pick(row, 'Date'))
+    if (!d) continue
+    out[dateKey(d)] = { adhese: stripNum(pick(row, 'Adhese')) }
+  }
+  return out
+}
+
+export function extractAnalytics(csv: string): {
+  date: string
+  views: number
+  activeUsers: number
+  viewsPerUser: number
+  avgEngagement: number
+  eventCount: number
+  keyEvents: number
+  totalRevenue: number
+}[] {
+  const out: ReturnType<typeof extractAnalytics> = []
+  for (const row of csvRows(csv)) {
+    const d = parseDate(pick(row, 'Date', 'date'))
+    if (!d) continue
+    out.push({
+      date: dateKey(d),
+      views: stripNum(pick(row, 'Views')),
+      activeUsers: stripNum(pick(row, 'Active users')),
+      viewsPerUser: stripNum(pick(row, 'Views per active user')),
+      avgEngagement: stripNum(pick(row, 'Average engagement time per active user')),
+      eventCount: stripNum(pick(row, 'Event count')),
+      keyEvents: stripNum(pick(row, 'Key events')),
+      totalRevenue: stripNum(pick(row, 'Total revenue')),
+    })
+  }
+  return out
+}

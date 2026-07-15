@@ -3,7 +3,20 @@ import * as XLSX from 'xlsx'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { extractSeedtag, extractTeads, extractShowheroes, extractGam, extractAdform, extractOgury, extractAdhese } from '@/lib/reporting/extractors'
+import {
+  extractSeedtag,
+  extractTeads,
+  extractShowheroes,
+  extractGam,
+  extractAdform,
+  extractOgury,
+  extractAdhese,
+  extractGamF1m,
+  extractOutbrain,
+  extractPreferredDeals,
+  extractImpressionsF1,
+  extractAnalytics,
+} from '@/lib/reporting/extractors'
 
 function writeWorkbook(sheetData: unknown[][], sheetName: string = 'Sheet1'): string {
   const dir = mkdtempSync(join(tmpdir(), 'extractor-test-'))
@@ -147,5 +160,71 @@ describe('extractAdhese', () => {
     expect(extractAdhese(path, 'Adhese tg.xlsx')[0].site).toBe('topgear.nl')
     expect(extractAdhese(path, 'Adhese fl.xlsx')[0].site).toBe('festileaks.com')
     expect(extractAdhese(path, 'Adhese f1.xlsx')[0].site).toBe('f1maximaal.nl')
+  })
+})
+
+describe('extractGamF1m', () => {
+  it('keys by date, last row wins (not summed)', () => {
+    const path = writeWorkbook([
+      ['Date', 'Total ad requests', 'Ad Exchange impressions', 'AdSense impressions'],
+      ['2026-06-01', 1000, 500, 200],
+      ['2026-06-01', 2000, 600, 300],
+    ])
+    const result = extractGamF1m(path)
+    expect(result['2026-06-01']).toEqual({ totalAdRequests: 2000, gamImpressions: 900 })
+  })
+})
+
+describe('extractOutbrain', () => {
+  it('filters Publisher containing f1maximaal (case-insensitive), keys by date (overwrite)', () => {
+    const csv = 'Publisher,Day,Paid Pageviews,Revenue\nF1Maximaal.nl,2026-06-01,100,10\nOther,2026-06-01,999,999\n'
+    expect(extractOutbrain(csv)).toEqual({ '2026-06-01': { impressions: 100, revenue: 10 } })
+  })
+
+  it('does not skip rows with a blank Publisher', () => {
+    const csv = 'Publisher,Day,Paid Pageviews,Revenue\n,2026-06-01,50,5\n'
+    expect(extractOutbrain(csv)).toEqual({ '2026-06-01': { impressions: 50, revenue: 5 } })
+  })
+})
+
+describe('extractPreferredDeals', () => {
+  it('aggregates Ad server impressions/revenue by day', () => {
+    const path = writeWorkbook([
+      ['Date', 'Ad server impressions', 'Ad server CPM and CPC revenue'],
+      ['2026-06-01', 100, 10],
+      ['2026-06-01', 50, 5],
+    ])
+    expect(extractPreferredDeals(path)).toEqual([{ date: '2026-06-01', impressions: 150, revenue: 15 }])
+  })
+})
+
+describe('extractImpressionsF1', () => {
+  it('keys Adhese impressions by date (overwrite, last row wins)', () => {
+    const path = writeWorkbook([
+      ['Date', 'Adhese'],
+      ['2026-06-01', 1000],
+      ['2026-06-01', 2000],
+    ])
+    expect(extractImpressionsF1(path)).toEqual({ '2026-06-01': { adhese: 2000 } })
+  })
+})
+
+describe('extractAnalytics', () => {
+  it('parses GA4 field names from a comment-prefixed CSV', () => {
+    const csv =
+      '# comment\nDate,Views,Active users,Views per active user,Average engagement time per active user,Event count,Key events,Total revenue\n' +
+      '2026-06-01,100,50,2,30,10,5,€12.50\n'
+    expect(extractAnalytics(csv)).toEqual([
+      {
+        date: '2026-06-01',
+        views: 100,
+        activeUsers: 50,
+        viewsPerUser: 2,
+        avgEngagement: 30,
+        eventCount: 10,
+        keyEvents: 5,
+        totalRevenue: 12.5,
+      },
+    ])
   })
 })
