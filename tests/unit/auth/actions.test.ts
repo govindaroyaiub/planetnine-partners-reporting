@@ -20,7 +20,7 @@ describe('login', () => {
     const formData = new FormData()
     formData.set('email', 'bad@example.com')
     formData.set('password', 'wrong')
-    const result = await login(formData)
+    const result = await login(undefined, formData)
     expect(result).toEqual({ error: 'Invalid login credentials' })
   })
 })

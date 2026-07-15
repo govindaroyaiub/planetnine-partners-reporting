@@ -1,14 +1,15 @@
+'use client'
+
+import { useActionState } from 'react'
 import { login } from './actions'
 
-export default function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>
-}) {
+export default function LoginPage() {
+  const [state, formAction] = useActionState(login, undefined)
+
   return (
     <main className="mx-auto mt-24 max-w-sm space-y-4">
       <h1 className="text-xl font-semibold">Planet Nine Partner Reporting</h1>
-      <form action={login} className="space-y-3">
+      <form action={formAction} className="space-y-3">
         <input
           name="email"
           type="email"
@@ -27,6 +28,11 @@ export default function LoginPage({
           Sign in
         </button>
       </form>
+      {state?.error && (
+        <div className="rounded border border-red-500 bg-red-50 px-3 py-2 text-red-700">
+          {state.error}
+        </div>
+      )}
     </main>
   )
 }
