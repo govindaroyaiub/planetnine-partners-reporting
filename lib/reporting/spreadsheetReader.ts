@@ -16,22 +16,25 @@ function isBlankRow(r: unknown[] | undefined): boolean {
   return !r || r.every((c) => c === null || c === undefined || c === '')
 }
 
+// Drops fully-empty leading COLUMNS only (mirroring the PHP port's
+// SpreadsheetReader::matrix(), which realigns column indices for sheets whose
+// stored range starts below column A but leaves row indices untouched).
+// Leading blank ROWS must NOT be stripped here: header-positional parsers like
+// extractAdform hardcode absolute row indices (header at row 2) that assume
+// matrix() preserves the sheet's original row numbering. Row-skipping for
+// header detection is handled separately, per-caller, by `rows()` below.
 function trimEmptyEdges(rowsIn: unknown[][]): unknown[][] {
-  let start = 0
-  while (start < rowsIn.length && isBlankRow(rowsIn[start])) start++
-  const trimmed = rowsIn.slice(start)
-
-  const maxCols = trimmed.reduce((m, r) => Math.max(m, r?.length ?? 0), 0)
+  const maxCols = rowsIn.reduce((m, r) => Math.max(m, r?.length ?? 0), 0)
   let colStart = 0
   outer: while (colStart < maxCols) {
-    for (const r of trimmed) {
+    for (const r of rowsIn) {
       const v = r?.[colStart]
       if (v !== null && v !== undefined && v !== '') break outer
     }
     colStart++
   }
-  if (colStart === 0) return trimmed
-  return trimmed.map((r) => r.slice(colStart))
+  if (colStart === 0) return rowsIn
+  return rowsIn.map((r) => r.slice(colStart))
 }
 
 export function sheetNames(path: string): string[] {
