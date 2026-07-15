@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { extractSeedtag, extractTeads, extractShowheroes, extractGam, extractAdform } from '@/lib/reporting/extractors'
+import { extractSeedtag, extractTeads, extractShowheroes, extractGam, extractAdform, extractOgury, extractAdhese } from '@/lib/reporting/extractors'
 
 function writeWorkbook(sheetData: unknown[][], sheetName: string = 'Sheet1'): string {
   const dir = mkdtempSync(join(tmpdir(), 'extractor-test-'))
@@ -94,5 +94,58 @@ describe('extractAdform', () => {
     XLSX.utils.book_append_sheet(wb, ws, 'NotSheet')
     XLSX.writeFile(wb, path)
     expect(extractAdform(path, 'topgear')).toEqual([])
+  })
+})
+
+describe('extractOgury', () => {
+  it('prefers a sheet whose name contains "statistics", filters by oguryAsset, applies the rate multiplier', () => {
+    const dir = require('node:fs').mkdtempSync(
+      require('node:path').join(require('node:os').tmpdir(), 'ogury-test-')
+    )
+    const path = require('node:path').join(dir, 'test.xlsx')
+    const XLSX = require('xlsx')
+    const wb = XLSX.utils.book_new()
+    const metaSheet = XLSX.utils.aoa_to_sheet([['irrelevant metadata']])
+    XLSX.utils.book_append_sheet(wb, metaSheet, 'Report')
+    const dataSheet = XLSX.utils.aoa_to_sheet([
+      ['App bundle', 'UTC Date', 'Impressions', 'Revenues'],
+      ['topgear.nl', '2026-06-01', 1000, 10],
+      ['other.nl', '2026-06-01', 999, 999],
+    ])
+    XLSX.utils.book_append_sheet(wb, dataSheet, 'Statistics 1')
+    XLSX.writeFile(wb, path)
+
+    const result = extractOgury(path, 'topgear', 0.85)
+    expect(result).toEqual([{ date: '2026-06-01', impressions: 1000, revenue: 8.5 }])
+  })
+
+  it('defaults rate to 0.85 when not provided', () => {
+    const path = writeWorkbook([
+      ['App bundle', 'UTC Date', 'Impressions', 'Revenues'],
+      ['topgear.nl', '2026-06-01', 100, 10],
+    ], 'Statistics')
+    const result = extractOgury(path, 'topgear')
+    expect(result[0].revenue).toBeCloseTo(8.5)
+  })
+})
+
+describe('extractAdhese', () => {
+  it('reads a site column when present', () => {
+    const path = writeWorkbook([
+      ['date', 'site', 'Paid Revenue'],
+      ['2026-06-01', 'topgear.nl', 42],
+    ])
+    const result = extractAdhese(path, 'Adhese tg.xlsx')
+    expect(result).toEqual([{ date: '2026-06-01', site: 'topgear.nl', revenue: 42 }])
+  })
+
+  it('falls back to filename-derived site when the site column is blank', () => {
+    const path = writeWorkbook([
+      ['date', 'site', 'Paid Revenue'],
+      ['2026-06-01', '', 42],
+    ])
+    expect(extractAdhese(path, 'Adhese tg.xlsx')[0].site).toBe('topgear.nl')
+    expect(extractAdhese(path, 'Adhese fl.xlsx')[0].site).toBe('festileaks.com')
+    expect(extractAdhese(path, 'Adhese f1.xlsx')[0].site).toBe('f1maximaal.nl')
   })
 })

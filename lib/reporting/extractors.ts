@@ -127,3 +127,45 @@ export function extractAdform(path: string, siteId: SiteId): DayMetric[] {
   }
   return Array.from(byDay.entries()).map(([date, v]) => ({ date, ...v }))
 }
+
+export function extractOgury(path: string, siteId: SiteId, rate = 0.85): DayMetric[] {
+  const asset = SITES[siteId].oguryAsset.toLowerCase()
+  const sourceRows = rows(path, { contains: 'statistics', fallbackIndex: 1 })
+  const byDay = new Map<string, { impressions: number; revenue: number }>()
+  for (const row of sourceRows) {
+    const assetName = String(pick(row, 'App bundle', 'Asset name', 'Asset') ?? '').toLowerCase()
+    if (!assetName.includes(asset)) continue
+    const d = parseDate(pick(row, 'UTC Date', 'Date'))
+    if (!d) continue
+    const key = dateKey(d)
+    const entry = byDay.get(key) ?? { impressions: 0, revenue: 0 }
+    entry.impressions += stripNum(pick(row, 'Impressions'))
+    entry.revenue += stripNum(pick(row, 'Revenues', 'Revenue')) * rate
+    byDay.set(key, entry)
+  }
+  return Array.from(byDay.entries()).map(([date, v]) => ({ date, ...v }))
+}
+
+function adheseFallbackDomain(filename: string): string {
+  const name = filename.toLowerCase()
+  if (name.includes('adhese tg') || name.includes('adhese topgear')) return 'topgear.nl'
+  if (name.includes('adhese fl') || name.includes('adhese festileaks')) return 'festileaks.com'
+  return 'f1maximaal.nl'
+}
+
+export function extractAdhese(
+  path: string,
+  filename: string
+): { date: string; site: string; revenue: number }[] {
+  const fallbackSite = adheseFallbackDomain(filename)
+  const out: { date: string; site: string; revenue: number }[] = []
+  for (const row of rows(path)) {
+    const d = parseDate(pick(row, 'date'))
+    if (!d) continue
+    let site = String(pick(row, 'site', 'domain', 'publisher', 'website') ?? '').trim()
+    if (site === '') site = fallbackSite
+    const revenue = stripNum(pick(row, 'Paid Revenue', 'Revenue', 'Paid revenue'))
+    out.push({ date: dateKey(d), site: site.toLowerCase(), revenue })
+  }
+  return out
+}
